@@ -10,7 +10,31 @@ Copy this file into your agent's persistent workspace as `profile.md` and fill i
 - pima_api_key: pkLOMQfU1qM        # Buck Mason public Pima API key — required on every /api/* call (order tracking, returns). Not needed for /mcp/* (which is path-tenanted).
 - pima_account_linked: false       # set true if you've logged in via /api/login_via_token (only needed for account/checkout/return flows)
 - jwt: null                         # don't fill manually; agent stores after login_via_token returns
-- link_payment_method: unconfirmed # unconfirmed / confirmed / none. Confirms a Stripe Link wallet with a linked payment method exists on the customer's phone. Required for MPP fully-agent-driven checkout (workflow #4 path B). When `confirmed`, the lookbook workflow defaults to the interactive `html-cart` format and the cart handoff routes through MPP; when `none` or `unconfirmed`, lookbooks default to hosted read-only `html` plus voting, and purchases default to the Shopify cart-link path. Set up Link at https://link.com or in any Stripe checkout flow.
+- link_payment_method: unconfirmed # unconfirmed / confirmed / none. Confirms a Stripe Link wallet with a linked payment method exists on the customer's phone. Required for MPP fully-agent-driven checkout (workflow #4 path B). When `confirmed`, the lookbook workflow defaults to the interactive `html-cart` format and the cart handoff routes through MPP. Set up Link at https://link.com or in any Stripe checkout flow.
+
+## Link payment preferences (optional, MPP checkout only)
+
+Store only card labels / last4 / purpose hints here. The agent resolves the live
+Link payment-method id at checkout time with `link-cli payment-methods list` and
+passes that id to `link-cli spend-request create --payment-method-id`. Do not
+store Link internal payment-method ids, Stripe SPTs, raw card numbers, or CVVs.
+
+```yaml
+link_payment_methods:
+  - name: "Personal Visa"
+    brand: "visa"
+    last4: "1234"
+    purpose: "personal clothing"
+  - name: "Company Amex"
+    brand: "amex"
+    last4: "9876"
+    purpose: "business wardrobe"
+
+preferred_link_payment_methods:
+  clothing: "1234"   # normal personal Buck Mason purchases
+  business: "9876"   # use only when the customer says this is for work
+  default: "1234"
+```
 
 ## Build (required for image-gen fidelity)
 

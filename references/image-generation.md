@@ -388,7 +388,7 @@ lookbook/
       look-2.png
       ...
     lookbook.md              ← human-readable summary with image embeds and shop links
-    cart-link.txt            ← Shopify checkout URL for the entire lookbook
+    checkout-handoff.txt     ← plain-English MPP checkout handoff for selected items
 ```
 
 The customer can re-open the lookbook later, swap items, or send it to a friend.

@@ -1,9 +1,9 @@
 {
   "name": "buck-mason-stylist-skill",
   "namespace": "nickmerwin",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "visibility": "public",
-  "description": "Personal shopping skill for Buck Mason \u2014 stock checks, wardrobe gap analysis, default gpt-image-2 virtual try-on lookbooks with voting, and one-shot cart + checkout (browser link or fully agent-driven via MPP + stripe/link-cli). Talks to the pima.io MCP at /mcp/buckmason/*.",
+  "description": "Personal shopping skill for Buck Mason \u2014 stock checks, wardrobe gap analysis, default gpt-image-2 virtual try-on lookbooks with voting, and one-shot fully agent-driven MPP checkout via stripe/link-cli. Talks to the pima.io MCP at /mcp/buckmason/*.",
   "homepage": "https://github.com/pima-io/buck-mason-stylist-skill",
   "repository": "https://github.com/pima-io/buck-mason-stylist-skill",
   "license": "MIT",
@@ -15,7 +15,7 @@
   "envDetails": {
     "OPENAI_API_KEY": {
       "required": false,
-      "conditional": "Default for any unqualified lookbook request: Premium-tier gpt-image-2 virtual try-on imagery, with Editorial/Minimum used only when Premium prerequisites are missing, fail, or the customer explicitly asks for no AI. Stock checks, wardrobe gap analysis, recommend, cart, MPP checkout, and order tracking are all unaffected by absence.",
+            "conditional": "Default for any unqualified lookbook request: Premium-tier gpt-image-2 virtual try-on imagery, with Editorial/Minimum used only when Premium prerequisites are missing, fail, or the customer explicitly asks for no AI. Stock checks, wardrobe gap analysis, recommend, MPP checkout, and order tracking are all unaffected by absence.",
       "purpose": "OpenAI /v1/images/edits with model gpt-image-2 for AI try-on imagery. Optional capability, not a hard prereq.",
       "format": "OpenAI API secret key (sk-...)",
       "obtain_url": "https://platform.openai.com/api-keys",
@@ -66,11 +66,11 @@
     "network": [
       {
         "host": "pima.io",
-        "purpose": "MCP catalog/stock/locations/cart"
+                "purpose": "MCP catalog/stock/locations/checkout"
       },
       {
         "host": "www.buckmason.com",
-        "purpose": "MCP catalog/stock/locations/cart (public alias)"
+                "purpose": "MCP catalog/stock/locations/checkout (public alias)"
       },
       {
         "host": "cdn.shopify.com",

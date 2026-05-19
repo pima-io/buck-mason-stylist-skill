@@ -235,72 +235,9 @@ Response:
 
 When `budget` is set, the first product in each slot's `products` array is the one credited against the budget. Use the others as alternates if the customer wants to swap.
 
-## `POST /mcp/<company_slug>/cart`
-
-Stateless. Resolves items, returns a Shopify cart permalink the customer opens in their browser to checkout. No JWT, no Pima session, no card handling.
-
-> **Two purchase paths.** This endpoint produces a *checkout link* — the customer reviews and pays in their own browser. For **fully agent-driven** transactions (voice agents, headless surfaces, concierge flows) where there is no browser, use the **Merchant Payments Protocol** flow at `POST /mcp/<company_slug>/checkout` instead. That endpoint replies `HTTP 402 Payment Required` with a `WWW-Authenticate: Payment` challenge; the agent mints a Stripe Shared Payment Token (SPT) via [`stripe/link-cli`](https://github.com/stripe/link-cli) — push-approved by the customer in their Link app — and re-POSTs with `Authorization: Payment <SPT>` to clear the challenge. The push-approval IS the consent. Full lifecycle, two-phase request shapes, idempotency, total-mismatch handling, coupon/credit envelope, and a worked transcript in `references/mpp.md`. Pick the cart endpoint by default; pick MPP only when the customer has explicitly opted into agent-driven payment.
-
-Body (JSON or form-encoded):
-
-```json
-{
-  "items": [
-    { "slug_or_code": "daily-shirt-olive", "size": "L", "qty": 1 },
-    { "slug_or_code": "tobacco-chino",     "size": "32x32", "qty": 1 }
-  ],
-  "coupon": "SPRING25",
-  "pickup_location_slug": "abbot-kinney",   // optional — see "In-store pickup" below
-  "pickup_location_id":   2                  // alternative; takes precedence if both present
-}
-```
-
-Response:
-
-```json
-{
-  "checkout_url": "https://www.buckmason.com/cart/9999:1,9998:1?discount=SPRING25&attributes[Pickup-Location]=Abbot%20Kinney%20Men%27s",
-  "coupon": "SPRING25",
-  "subtotal_cents": 22600,
-  "subtotal": "$226.00",
-  "pickup": {
-    "location_id": 2,
-    "location_name": "Abbot Kinney Men's",
-    "address": "1320 Abbot Kinney Blvd, Venice, CA 90291",
-    "all_items_in_stock": true
-  },
-  "items": [
-    { "product": { "id": 101, "code": "DAILY-OLIVE-001", "slug": "daily-shirt-olive",
-                   "name": "Daily Shirt — Olive",
-                   "url": "https://www.buckmason.com/products/daily-shirt-olive" },
-      "sku": "DAILY-OLIVE-L", "size": "L", "quantity": 1,
-      "unit_price_cents": 9800, "unit_price": "$98.00" }
-  ]
-}
-```
-
-If `pickup_location_*` is omitted, the `pickup` block is absent from the response and the `checkout_url` has no `Pickup-Location` attribute (customer picks ship-vs-pickup at Shopify checkout).
-
-### In-store pickup contract
-
-When `pickup_location_slug` or `pickup_location_id` is present:
-
-1. Server resolves the location by slug (`name.parameterize`) or id; 404 if unknown.
-2. Server checks that the location is `pickup_enabled = true`; 422 `{ "error": "pickup not available at <store>" }` if not.
-3. Server checks every requested SKU has `>= qty` available units at that location. If any item is short:
-   - Default: 422 `{ "error": "items not in stock for pickup at <store>", "shortages": [{ "sku": "...", "wanted": 1, "available": 0 }, ...] }` — agent should fall back to ship-it or split the cart.
-   - With `?allow_pickup_partial=true`, the response is 200 but `pickup.all_items_in_stock = false` and `pickup.shortages` is populated — agent decides what to do.
-4. The `checkout_url` appends `?attributes[Pickup-Location]=<URL-encoded location.name>` (Shopify cart attribute). When the customer clicks the link, Shopify pre-selects the pickup option and the named store at the shipping step.
-
-**Discovery.** To enumerate pickup-enabled stores near the customer, use `/mcp/<company_slug>/locations?near_zip=<zip>&pickup_only=true`. Each location's `id` and `short_name` are usable as `pickup_location_id` / `pickup_location_slug`.
-
-**Implementation note.** The pickup contract is a planned extension to `/mcp/buckmason/cart` — the slug resolution, stock check, and `attributes[Pickup-Location]=` URL-encoding are not yet live in Pima as of v0.1.0 of this skill. Until then, the agent should fall back to building a ship-default cart and verbally telling the customer to choose pickup at checkout. Track Pima implementation: search the Pima repo for `pickup_location_slug`.
-
-For fully agent-driven purchases (no browser), use `POST /mcp/<company_slug>/checkout` (the MPP endpoint described below) — the agent mints a Stripe Shared Payment Token via `stripe/link-cli` and the customer push-approves the spend in their Link app.
-
 ## `POST /mcp/<company_slug>/checkout` — MPP (fully agent-driven)
 
-The Merchant Payments Protocol endpoint. Same body as `/cart`, but the response is `402 Payment Required` and the agent must clear the challenge with a Stripe SPT minted via `stripe/link-cli`. Use when the agent is processing the order on the customer's behalf, with the customer push-approving the spend in their Link app instead of opening a browser.
+The Merchant Payments Protocol endpoint. The response is `402 Payment Required` and the agent must clear the challenge with a Stripe SPT minted via `stripe/link-cli`. Use when the agent is processing the order on the customer's behalf, with the customer push-approving the spend in their Link app.
 
 The full contract — phase-1 challenge, phase-2 charge, idempotency, total-mismatch + card-decline handling, per-line-item pickup, coupon/credit bearer codes, error matrix, and a worked transcript — lives in **`references/mpp.md`**. Read it before invoking.
 
@@ -316,7 +253,7 @@ POST /mcp/buckmason/checkout                       — phase 2 (charge)
    Idempotency-Key: <uuid>                         — same key as phase 1
 ```
 
-**Pick this over `/cart`** only when the surface has no browser, the customer has explicitly opted in, and the agent has access to `link-cli`. Default to `/cart`.
+Use this only when the customer has explicitly opted in and the agent has access to `link-cli`.
 
 ## Error responses
 
@@ -324,12 +261,12 @@ POST /mcp/buckmason/checkout                       — phase 2 (charge)
 |---|---|
 | Unknown `company_slug` | 404 `{ "error": "No company with slug: <slug>" }` |
 | `:id` lookup fails on `/mcp/<company_slug>/products/:id` or `/mcp/<company_slug>/stock/:sku` | 404 |
-| `POST /mcp/cart` with no resolvable items | 422 `{ "error": "no items resolved", "items": [...] }` |
-| `POST /mcp/cart` with unsynced SKUs | 422 `{ "error": "one or more SKUs are not synced to Shopify", "skus": [...] }` |
+| Checkout with no resolvable items | 422 `{ "error": "no items resolved", "items": [...] }` |
+| Checkout with unsynced SKUs | 422 `{ "error": "one or more SKUs are not synced to Shopify", "skus": [...] }` |
 | `near_zip` that fails to geocode | request proceeds with no distance filter (warning printed in dev) |
 
 ## Notes on what's coming
 
 - **Item-master** branch will add `season`, `fabric_weight`, `occasion_tags`, `silhouette` directly on `Product`/`ProductAttribute`. Endpoints will gain the new filter params (`?season=spring`, `?occasion=wedding`, `?fabric=linen`) and surface the values in `product_summary`.
-- **Per-look saved bundles** (so the agent can hand back a stable `/mcp/<company_slug>/cart/:id` URL instead of a Shopify permalink) will land alongside item-master.
+- **Per-look saved bundles** may land alongside item-master as a future intent-capture surface.
 - **Per-store reservations** for in-store pickup — currently the skill should recommend pickup but leave the actual reservation to the customer in-app.

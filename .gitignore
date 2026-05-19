@@ -1,6 +1,7 @@
 # Local generation artifacts (look images, product flat-lays, generated PDFs/decks, scratch shell scripts)
 test-output/
 .workspace/
+lookbook/
 
 # Editor / OS noise
 .DS_Store
@@ -16,6 +17,7 @@ __pycache__/
 # Local secrets / dev env
 .env
 .env.local
+profile.md
 
 # Wrangler (Cloudflare Pages) local cache + state — created by `wrangler pages deploy`
 .wrangler/

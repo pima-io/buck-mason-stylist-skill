@@ -155,6 +155,21 @@ def test_parse_profile_handles_inline_comments():
     assert out["lookbook_votes_kv_id"] == "0e0b9122c04141f8b79b43d1081b3697"
 
 
+def test_parse_profile_preferred_link_payment_methods():
+    """Purpose-specific Link card preferences are stored by last4 only."""
+    text = """\
+preferred_link_payment_methods:
+  clothing: "0896"  # personal clothing card
+  business: '3410'
+  invalid: "not-a-last4"
+"""
+    out = parse_profile(text)
+    assert out["preferred_link_payment_methods"] == {
+        "clothing": "0896",
+        "business": "3410",
+    }
+
+
 def test_parse_profile_path_form_takes_precedence_over_heading():
     """If the schema form is present, use it; don't also pull from the
     heading-list form (avoid double-counting in mixed profiles)."""

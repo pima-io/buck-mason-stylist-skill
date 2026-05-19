@@ -17,6 +17,7 @@ Two profile-form quirks the parser handles:
   - YAML-ish "key: value" lines (with or without the YAML list "-" prefix)
   - Values "true"/"false"/"null" are coerced to bool / None
   - Sizes block is parsed under "## Sizes" heading
+  - preferred_link_payment_methods is parsed as a purpose -> card last4 map
 """
 import re
 
@@ -84,6 +85,27 @@ def parse_profile(text: str) -> dict:
                 sizes[m.group(1)] = m.group(2)
     if sizes:
         out["sizes"] = sizes
+
+    # Purpose -> Link card last4 map for MPP checkout payment-method selection.
+    # The agent resolves last4 to a live Link payment-method id at checkout time.
+    preferred_link_payment_methods = {}
+    in_link_prefs = False
+    for line in text.splitlines():
+        if re.match(r'^\s*-?\s*preferred_link_payment_methods\s*:\s*(?:#.*)?$', line):
+            in_link_prefs = True
+            continue
+        if in_link_prefs:
+            if not line.strip():
+                continue
+            if re.match(r'^\S', line):
+                break
+            m = re.match(r'^\s+([A-Za-z0-9_-]+)\s*:\s*(.+?)\s*(?:#.*)?$', line)
+            if m:
+                purpose, last4 = m.group(1), m.group(2).strip().strip('"').strip("'")
+                if re.match(r'^\d{4}$', last4):
+                    preferred_link_payment_methods[purpose] = last4
+    if preferred_link_payment_methods:
+        out["preferred_link_payment_methods"] = preferred_link_payment_methods
 
     return out
 

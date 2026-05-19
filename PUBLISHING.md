@@ -81,7 +81,7 @@ ClawHub reviewers can approve permissions without back-and-forth.
    description: Buck Mason shopping stylist — checks online + nearby-store stock,
      suggests outfits, generates gpt-image-2 virtual try-on lookbooks with
      voting-enabled hosted HTML,
-     and builds Shopify cart links or runs fully-agent-driven MPP checkouts.
+     and runs fully-agent-driven MPP checkouts via link-cli.
      Talks to the pima.io MCP at /mcp/buckmason/*.
    compatibility:
      mcp_servers: [pima-mcp]
@@ -122,7 +122,7 @@ leak from a public install. The trade-off:
 | | Listed (public) | Unlisted (direct-URL only) |
 |---|---|---|
 | Discoverability | On browse / search / categories | Only via direct URL |
-| Risk | External agents can hit `pima.io/mcp/buckmason/*` for stock + cart links | Same — the MCP itself is public, so listing doesn't change attack surface |
+| Risk | External agents can hit `pima.io/mcp/buckmason/*` for stock + MPP checkout challenges | Same — the MCP itself is public, so listing doesn't change attack surface |
 | Use case | Brand evangelism, reference for other commerce skills | Internal tooling beta, pre-launch |
 
 Recommendation: **publish listed** (`"visibility": "public"`) once the skill

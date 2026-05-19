@@ -17,14 +17,12 @@ GitHub issue.
   under the operator's existing trust boundary.
 - **No persistent server.** Everything runs as in-conversation tool calls
   from whatever agent loaded `SKILL.md`.
-- **Default purchase path is a Shopify cart link** opened in the customer's
-  own browser. Zero PCI exposure for the agent.
-- **The agent-driven payment path (MPP)** never sees a card number; it only
+- **The MPP payment path** never sees a card number; it only
   ever holds a one-time, short-lived **Stripe Shared Payment Token** minted
   by the customer push-approving the spend in their own Link wallet. The
   push-approval IS the consent. SPTs are never written to disk.
 - **The OpenAI key is required only for the default Premium lookbook workflow.**
-  All other workflows (stock check, recommend, cart, MPP checkout, order
+  All other workflows (stock check, recommend, MPP checkout, order
   tracking, returns) and fallback lookbook tiers work with no OpenAI key at all.
 
 ## Data flow
@@ -33,9 +31,9 @@ GitHub issue.
 |---|---|---|---|
 | `profile.md` (sizes, build, face, photos) | OpenAI `/v1/images/edits` | Workflow #3 (default Premium lookbook / explicit try-on) | Reference photos + structured garment + setting prompt. Photos are sent only when the customer asks for a lookbook/try-on and Premium prerequisites are present. |
 | `profile.md` (size, zip) | `pima.io/mcp/buckmason/*` | Workflows #1, #2, #4 | Just the size + zip — no photos, no contact info, no shipping address. |
-| `profile.md` (shipping, name, email, phone) | `pima.io/mcp/buckmason/checkout` | Workflow #4 step 3 (MPP only, opt-in) | Buyer block sent to Pima for the payment intent. Not sent on cart-link path. |
+| `profile.md` (shipping, name, email, phone) | `pima.io/mcp/buckmason/checkout` | Workflow #4 step 3 (MPP only, opt-in) | Buyer block sent to Pima for the payment intent. |
+| `profile.md` (Link card labels, last4, purpose preferences) | Local agent + `link-cli payment-methods list` | Workflow #4 step 3 (MPP only, opt-in) | Used to choose the live Link payment method for a purchase purpose such as clothing or business. The profile stores only labels/brand/last4/purpose; Link internal payment-method ids are resolved live and not persisted. |
 | `profile.md` (email) | Customer's own inbox via Pima | Workflow #5c (magic-link, opt-in only) | Email is delivered by Pima to the customer; the agent never sees it unless an explicit email-MCP is authorized in the same turn. |
-| Shopify cart permalink | Customer's browser | Workflow #4 default | URL only; the customer takes it from there. |
 | `wardrobe.md`, `events.md` | Local filesystem only | All workflows that read them | Never sent to any external service. |
 | Generated HTML lookbook | Cloudflare Pages (`*.pages.dev`) via the operator's `wrangler` | `scripts/deploy-lookbook.sh` (opt-in; the operator runs it) | The HTML file + assets. Includes generated try-on imagery if Premium-tier ran and the default voting UI/Pages Functions unless `--no-voting` is explicit. The skill shells out to `wrangler` which uses the operator's pre-existing Cloudflare credentials. **Customer should treat the resulting URL as semi-public** — it is not access-controlled. |
 | Partner/stakeholder vote form | Cloudflare KV (`LOOKBOOK_VOTES`) via Pages Functions | Default Cloudflare Pages lookbook deploy after the customer/operator provides `lookbook_votes_kv_id` or `$LOOKBOOK_VOTES_KV_ID` | Voter-entered name, thumbs up/down per look/item, free-text comment, timestamp, IP, user agent, and lookbook id. No account login or payment data. |
@@ -54,6 +52,10 @@ and never to any host outside the four listed in
 - It does **not** ask for, store, or transmit raw card numbers, CVVs,
   routing numbers, or bank credentials. Stripe SPTs are the only payment
   artifact the agent ever holds.
+- It does **not** persist Link internal payment-method ids. A profile may store
+  customer-readable card labels, last4s, and purpose preferences (for example
+  "clothing -> 0896"), but the agent resolves the live `--payment-method-id`
+  through `link-cli payment-methods list` immediately before checkout.
 - It does **not** read the customer's email automatically. The magic-link
   flow (workflow #5c) is opt-in; default is the guest `?order_code=` path.
   When email is read, it requires an explicitly authorized email MCP and
@@ -66,8 +68,8 @@ and never to any host outside the four listed in
   (`@stripe/link-cli`, `magick`) are operator-installed.
 - It does **not** include or vendor third-party CLIs. The skill references
   `@stripe/link-cli` by its npm scope (verified Stripe publisher) and links
-  to the source repo. If you don't want it, leave it uninstalled — the
-  default cart-link path will still work.
+  to the source repo. If you don't want it, leave it uninstalled — MPP
+  checkout will be unavailable.
 - It does **not** keep a long-lived server-side session. Outside the optional
   Cloudflare KV voting namespace, there's no database, no queue, and no
   server-side session. Each commerce/image tool call is a stateless HTTP
@@ -77,7 +79,7 @@ and never to any host outside the four listed in
 
 | Capability | Default | Opt-in |
 |---|---|---|
-| Stock check, recommend, cart link | ✅ on | — |
+| Stock check, recommend | ✅ on | — |
 | Order tracking via guest order-code | ✅ on | — |
 | AI try-on (sends photos to OpenAI) | ❌ off in default install; when `OPENAI_API_KEY` is configured, it is the default for unqualified lookbook requests | per-lookbook |
 | MPP fully-agent-driven checkout | ❌ off (requires `@stripe/link-cli` and an explicit user opt-in to agent-driven payment) | per-purchase |
@@ -128,7 +130,7 @@ These are the operator's responsibility:
 Network egress (declared in `clawhub.json#permissions.network`):
 
 **Always-on (default workflows):**
-- `pima.io` — MCP catalog, stock, locations, cart, MPP checkout
+- `pima.io` — MCP catalog, stock, locations, MPP checkout
 - `www.buckmason.com` — public storefront aliases for the same MCP
 - `cdn.shopify.com` — product imagery for lookbook generation
 

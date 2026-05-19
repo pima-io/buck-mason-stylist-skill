@@ -1,7 +1,7 @@
 ---
 name: buck-mason-stylist
-description: Personal shopping skill for Buck Mason. Stock-checks (online + nearby store), wardrobe gap analysis, season- and event-aware outfit suggestions, AI try-on lookbooks, and one-shot cart + checkout. Customer brings sizes once; the agent reuses them across requests.
-version: 0.7.1
+description: Personal shopping skill for Buck Mason. Stock-checks (online + nearby store), wardrobe gap analysis, season- and event-aware outfit suggestions, AI try-on lookbooks, and one-shot MPP checkout via link-cli. Customer brings sizes once; the agent reuses them across requests.
+version: 0.7.2
 license: MIT
 authors:
   - Buck Mason / Pima
@@ -20,7 +20,7 @@ metadata:
     env_details:
       OPENAI_API_KEY:
         required: false
-        conditional: "Default for any unqualified lookbook request: Premium-tier gpt-image-2 virtual try-on imagery, with Editorial/Minimum used only when Premium prerequisites are missing, fail, or the customer explicitly asks for no AI. Stock checks, recommend, cart, MPP checkout, and order tracking are all unaffected by absence."
+        conditional: "Default for any unqualified lookbook request: Premium-tier gpt-image-2 virtual try-on imagery, with Editorial/Minimum used only when Premium prerequisites are missing, fail, or the customer explicitly asks for no AI. Stock checks, recommend, MPP checkout, and order tracking are all unaffected by absence."
         purpose: "OpenAI /v1/images/edits with model gpt-image-2 for AI try-on imagery."
         format: "OpenAI API secret key, prefix sk-..."
         obtain_url: "https://platform.openai.com/api-keys"
@@ -52,7 +52,7 @@ You are acting as a personal shopper for Buck Mason. The customer has loaded thi
 |---|---|---|---|
 | `OPENAI_API_KEY` | **Optional** — gates Premium-tier lookbook generation only | Workflow #3 Premium tier (gpt-image-2 try-on imagery via `https://api.openai.com/v1/images/edits`) | `export OPENAI_API_KEY=sk-...` in the shell or secret manager that runs the agent. Get a key at <https://platform.openai.com/api-keys>. |
 
-Stock checks, wardrobe gap analysis, recommend, cart, MPP checkout, order tracking, and the **Editorial** + **Minimum** lookbook tiers all work with **no env config**. The Premium tier (gpt-image-2 try-on imagery) is the only thing that needs `OPENAI_API_KEY`.
+Stock checks, wardrobe gap analysis, recommend, MPP checkout, order tracking, and the **Editorial** + **Minimum** lookbook tiers all work with **no env config**. The Premium tier (gpt-image-2 try-on imagery) is the only thing that needs `OPENAI_API_KEY`.
 
 **Default lookbook behavior:** when the customer says "lookbook" without qualifying the format, attempt the Premium virtual try-on path first: gpt-image-2 places the selected clothes on the customer, then the agent assembles and deploys the hosted lookbook with the voting mechanism enabled. Do not choose Editorial tier just because it is faster or cheaper. Use Editorial/Minimum only when Premium prerequisites are unavailable, generation fails, or the customer explicitly asks for a no-AI/read-only artifact.
 
@@ -97,13 +97,13 @@ Before reaching for the MCP, **read `https://www.buckmason.com` directly** — i
 - **What the user might want** — when the user is vague ("something for spring") or asks "what would you recommend?", browse buckmason.com first to see the current season's hero pieces, then drill into the MCP for sizes/stock/imagery on the specific items you want to pitch.
 - **Cross-checking** — confirm pricing, color names, copy descriptions, and whether a product is still live on the site (an MCP record can lag the storefront briefly during a Shopify push).
 
-**Workflow:** browse buckmason.com → land on a candidate set → switch to MCP for structured queries (stock by size + nearby store, full image gallery, capsule recommendations, cart, checkout). Don't skip the storefront step for open-ended requests — the MCP is for *exact* lookups; the storefront is for *finding the question*.
+**Workflow:** browse buckmason.com → land on a candidate set → switch to MCP for structured queries (stock by size + nearby store, full image gallery, capsule recommendations, checkout). Don't skip the storefront step for open-ended requests — the MCP is for *exact* lookups; the storefront is for *finding the question*.
 
 ### MCP — structured catalog + transactions
 
-This skill is built on Pima's `/mcp/*` endpoints — a single, public, agent-friendly surface that returns rich product data, per-store inventory, and one-call cart links. **Read `references/mcp-api.md` for the full contract.**
+This skill is built on Pima's `/mcp/*` endpoints — a single, public, agent-friendly surface that returns rich product data, per-store inventory, and MPP checkout challenges. **Read `references/mcp-api.md` for the full contract.**
 
-The `/api/*` endpoints (documented in `docs/advanced/pima-api.md`) power **orders.buckmason.com** — Buck Mason's live Returns Management and Order Tracking portal — and cover everything the MCP doesn't: customer login, account, order history with shipment + tracking, and return initiation. Reach for them whenever the user asks about an existing order, fulfillment status, or starting a return. **Purchasing happens through the MCP only** — either `POST /mcp/buckmason/cart` (browser permalink) or `POST /mcp/buckmason/checkout` (MPP, agent-driven). The agent does not call any `/api/*` purchase path.
+The `/api/*` endpoints (documented in `docs/advanced/pima-api.md`) power **orders.buckmason.com** — Buck Mason's live Returns Management and Order Tracking portal — and cover everything the MCP doesn't: customer login, account, order history with shipment + tracking, and return initiation. Reach for them whenever the user asks about an existing order, fulfillment status, or starting a return. **Purchasing happens through the MCP checkout endpoint only**: `POST /mcp/buckmason/checkout` (MPP, agent-driven). The agent does not call any `/api/*` purchase path.
 
 | What you need | Endpoint | Notes |
 |---|---|---|
@@ -114,7 +114,7 @@ The `/api/*` endpoints (documented in `docs/advanced/pima-api.md`) power **order
 | What's new this season | `GET /mcp/buckmason/seasonal?gender=…` | Recently-live products as season signal until the item-master branch lands. |
 | Taxonomy by gender | `GET /mcp/buckmason/categories?gender=…` | |
 | Capsule recommendation for a context | `GET /mcp/buckmason/recommend?gender=m&occasion=wedding&dress_code=smart_casual&sizes[shirt]=L&sizes[pant]=32x32&sizes[shoe]=10.5&near_zip=…` | Best-effort heuristic. |
-| Build a cart + checkout link | `POST /mcp/buckmason/cart` | Stateless. Returns a Shopify cart permalink for the customer to open in their browser. |
+| Fully agent-driven checkout | `POST /mcp/buckmason/checkout` | HTTP 402 challenge → `stripe/link-cli` SPT → charge with `Authorization: Payment <SPT>`. |
 | Customer login & past-order wardrobe seeding | `POST /api/verify_order_or_email` → magic link → `POST /api/login_via_token` → `GET /api/order_history` | **Opt-in only**. Use this *only* when the customer explicitly asks for account-wide history. Prefer the customer pasting the link back; reading mail programmatically requires explicit operator authorization for the email MCP. **Default to `?order_code=` (next row)** for one-off lookups. |
 | **Order tracking + fulfillment status** | `GET /api/order_history?token=<jwt>` (auth) **or** `?order_code=<code>` (guest) | Returns shipments[] with `status`, `tracking_code`, `tracking_url`, `shipped_at`, `estimated_delivery_at`. Same endpoint that powers orders.buckmason.com. |
 | **Initiate / manage a return** | `POST /api/customer_returns` + the return_reasons / shipping_rates helpers in `docs/advanced/pima-api.md` | Powers the Returns Management portal at orders.buckmason.com. |
@@ -141,7 +141,7 @@ The `/api/*` endpoints (documented in `docs/advanced/pima-api.md`) power **order
    - **Don't pass the lowercase `slug`** — `/products/:id` matches against the literal `code` field (which is inconsistently cased across the catalog) or the numeric `id`. Numeric `id` is the only universally-stable form. (Detail in `references/mcp-api.md`.)
    - The `variants[]` array contains the variant matching the customer's size, with `sku`, `shopify_variant_id`, an `online` object (`{ in_stock, status, label, count? }`), and `locations[]` for per-store stock.
 3. **Match the size.** Pull from `profile.md` based on category (shirt/pant/short/shoe/jacket). Pick the matching `variant.size`. If the size doesn't exist in the profile for that category, ask once.
-4. **Present.** Lead with: "Online: ✓/✗ (qty). Nearby: list sorted by distance." Always include the product URL (from `product.url`). For a one-click buy, build the cart link via `POST /mcp/buckmason/cart`.
+4. **Present.** Lead with: "Online: ✓/✗ (qty). Nearby: list sorted by distance." Always include the product URL (from `product.url`). If the customer wants to buy, move to workflow #4 and use MPP checkout after explicit total confirmation.
 
 If you only have the SKU (not the product), skip steps 1–2 and go straight to `GET /mcp/buckmason/stock/<sku>?near_zip=…&radius_mi=…`.
 
@@ -184,7 +184,7 @@ If Premium prerequisites are missing (`OPENAI_API_KEY`, verified org access, or 
 | `html` | shareable preview, email body, read-only | Hosted HTML, no buy affordance; still deploy with voting unless the customer asks for read-only |
 | `html-cart` *(default when MPP is reachable)* | customer is going to buy | Hosted interactive HTML with checkbox cart + plain-prose stylist handoff; deploy with voting |
 
-**MPP-reachable** means `@stripe/link-cli` is installed agent-side AND `profile.md → link_payment_method: confirmed` (customer has a Stripe Link wallet with a payment method). When `unconfirmed`, ask once and persist the answer; without it, fall back to `ppt` or `html`. `OPENAI_API_KEY` is a separate gate (try-on images), orthogonal to MPP.
+**MPP-reachable** means `@stripe/link-cli` is installed agent-side AND `profile.md → link_payment_method: confirmed` (customer has a Stripe Link wallet with a payment method). When `unconfirmed`, ask once and persist the answer; without it, fall back to `ppt` or `html`. `OPENAI_API_KEY` is a separate gate (try-on images), orthogonal to MPP. If the customer's profile carries `preferred_link_payment_methods` (for example `clothing: "0896"`), use it only to choose among live `link-cli payment-methods list` results; never store raw card numbers, CVVs, Stripe SPTs, or Link internal payment-method ids in the profile.
 
 **Build the lookbook**:
 - Premium-tier image-gen: structured prompt template, identity-anchor + build/face fact sheet rules, garment fact sheet per item, setting/composition pulled from `GET /mcp/buckmason/lookbook/settings` — full mechanics in **`references/image-generation.md`**.
@@ -197,16 +197,17 @@ If Premium prerequisites are missing (`OPENAI_API_KEY`, verified org access, or 
 
 **Always disclose** in the cover/footer that try-on images are AI-generated previews, not photos of real garments on the customer.
 
-### 4. Cart + checkout — "build me a cart" / "send me the checkout link"
+### 4. MPP checkout — "buy this for me" / "run checkout"
 
-Two routes; pick by customer intent + capability. **Always read the order total back in plain English before hitting either** — the push-approval (MPP) or the click-through (cart-link) is the consent step; there's no second gate after the URL or SPT request goes out.
+Use the fully agent-driven MPP path only. **Always read the order total back in plain English before requesting Link approval** — the Link push-approval is the consent step, and there is no second gate after the SPT request goes out.
 
 | Path | When | Contract lives in |
 |---|---|---|
-| **A — Shopify cart-link** *(default)* | Customer is happy paying in their own browser | `references/cart-rules.md` (body shape, pickup edge cases, no-silent-substitution, error envelope) |
-| **B — MPP fully-agent-driven** | `profile.md → link_payment_method: confirmed` AND runtime has `@stripe/link-cli` | `references/mpp.md` (two-phase HTTP 402 + Stripe SPT lifecycle, on-paste-back handler from the `html-cart` prose, idempotency, total-mismatch guard, coupon/credit envelope, worked transcript) |
+| **MPP fully-agent-driven** | `profile.md → link_payment_method: confirmed` AND runtime has `@stripe/link-cli` | `references/mpp.md` (two-phase HTTP 402 + Stripe SPT lifecycle, on-paste-back handler from the `html-cart` prose, idempotency, total-mismatch guard, coupon/credit envelope, worked transcript) |
 
-Read the relevant reference before invoking. Don't reconstruct either contract from this paragraph. The `html-cart` lookbook prose-handoff parser, ship/coupon/credit defaults, price-drift check, and post-success wishlist append all live in `references/mpp.md` § "Entry point — the `html-cart` lookbook prose handoff."
+Read `references/mpp.md` before invoking. Don't reconstruct the contract from this paragraph. The `html-cart` lookbook prose-handoff parser, ship/coupon/credit defaults, price-drift check, and post-success wishlist append all live in `references/mpp.md` § "Entry point — the `html-cart` lookbook prose handoff."
+
+For MPP, `link-cli spend-request create` needs a concrete `--payment-method-id`. Resolve it after phase 1 by running `link-cli payment-methods list`, matching the live cards against `profile.md → preferred_link_payment_methods` for the purchase purpose (`clothing`, `business`, `default`, etc.), and asking the customer to pick if the purpose has no match or multiple live cards share the same last4. Pass the selected id with `--payment-method-id` and `--credential-type shared_payment_token`; do not persist that id after the run.
 
 ### 5. Order tracking + returns — "where's my order" / "I want to return this"
 
@@ -244,8 +245,7 @@ Don't fabricate tracking numbers or delivery dates from training data. If `/api/
 
 A shopping agent has full read/write access to a checkout flow. Treat any tool call that moves money as a destructive action that needs explicit confirmation in the same turn:
 
-- **Default**: produce a Shopify cart link via `POST /mcp/buckmason/cart` for the customer to complete in their browser.
-- **Agent-driven (MPP)**: only after the customer has explicitly opted into agent-driven payment, with the total restated in plain English in the same turn. The Stripe Shared Payment Token (minted by `stripe/link-cli` via the customer's push-approval in their Link app) IS the consent. Always echo `acknowledged_total_cents` on phase-2 to catch hallucinated totals.
+- **Agent-driven (MPP)**: only after the customer has explicitly opted into agent-driven payment, with the total restated in plain English in the same turn. The Stripe Shared Payment Token (minted by `stripe/link-cli` via the customer's push-approval in their Link app) IS the consent. Always echo `acknowledged_total_cents` on phase-2 to catch hallucinated totals, and always pass the live `--payment-method-id` selected from `link-cli payment-methods list`.
 - **Never** save a Stripe SPT, full card number, or CVV to any file. SPTs are one-time-use and short-lived; if you need to retry, mint a fresh one. The agent never asks the customer for raw card data — that flow does not exist in this skill.
 - **Coupon codes**: apply only if the customer named the code or it's already saved as customer credit. Don't go hunting for coupons online — that's a different skill.
 
@@ -264,7 +264,7 @@ When choosing or recommending items, weight by (in this order):
 
 ## Error handling and degradation
 
-- If Shopify Storefront is unreachable, fall back to Pima endpoints alone — the customer still gets catalog, locations, cart, and checkout, just without rich images and per-store availability. Tell them what's missing and why.
+- If Shopify Storefront is unreachable, fall back to Pima endpoints alone — the customer still gets catalog, locations, and checkout, just without rich images and per-store availability. Tell them what's missing and why.
 - If `/api/inventory` returns 403, don't have an inventory token — don't repeatedly retry. Switch to Shopify availability.
 - If a SKU resolves to zero stock everywhere, offer `POST /api/restock_notifications` (`product_code`, `size_name`) and continue with alternatives.
 - If image generation fails or is unavailable in the agent runtime, surface the Premium blocker and offer to continue with Editorial tier. Do not silently convert a requested lookbook into a no-AI artifact.
@@ -280,7 +280,7 @@ When choosing or recommending items, weight by (in this order):
 
 - `SKILL.md` — this file.
 - `references/mcp-api.md` — **primary** API reference: Pima's `/mcp/*` endpoints.
-- `docs/advanced/pima-api.md` — `/api/*` reference (login, account, **order history with shipment + tracking**, **return initiation**). Powers orders.buckmason.com (Returns Management and Order Tracking portal). Used by workflow #5. **Not used for purchasing** — purchases go through `POST /mcp/buckmason/cart` (browser) or `POST /mcp/buckmason/checkout` (MPP).
+- `docs/advanced/pima-api.md` — `/api/*` reference (login, account, **order history with shipment + tracking**, **return initiation**). Powers orders.buckmason.com (Returns Management and Order Tracking portal). Used by workflow #5. **Not used for purchasing** — purchases go through `POST /mcp/buckmason/checkout` (MPP).
 - `references/image-generation.md` — OpenAI image API prompt cookbook for try-on + lookbook.
 - `references/seasons.md` — season + region + heat-type mapping for outfit logic.
 - `references/style-reasoning.md` — the *why* engine: climate matrix, formality scale, classic-vs-trend filter, rationale format.
@@ -288,7 +288,6 @@ When choosing or recommending items, weight by (in this order):
 - `references/brand-style.md` — extracted Buck Mason visual style guide (typography, colors, button shape, image ratios) sourced from buckmason.com directly. **Load before generating any `html-cart`, `html`, `ppt`, or `pdf` lookbook** so the rendered surface reads as Buck Mason, not generic-AI-editorial.
 - `references/hosting-options.md` — capability-aware menu of hosts for the HTML lookbook (Cloudflare Pages → Netlify → Vercel → Surge → Gist → S3 → 0x0.st). Probe script, deploy commands per transport, design rules (confirm before publish, sticky preference in `profile.md`, "tool installed but unauthenticated" is a soft-no).
 - `references/mpp.md` — Merchant Payments Protocol (mpp.dev) checkout: HTTP 402 challenge + Stripe Shared Payment Token via stripe/link-cli for fully agent-driven transactions when there's no browser. Two-phase request lifecycle, guardrails, and a worked transcript.
-- `references/cart-rules.md` — affordance rules for the Shopify cart-link path (workflow #4 path A): pre-build stock checks, pickup edge cases, no-silent-substitution rule, error envelope.
 - `references/acceptance-checklist.md` — the gate every lookbook clears before the agent shares the URL. Operationalized as `scripts/validate-lookbook.py`.
 - `references/headless-mode.md` — five rules for scheduled / cron / voice runs: no questions, defaults, fallback tier, deploy-only-if-pre-authorized, silent-unless-blocker. Run summary format.
 - `references/event-suitability.md` — calendar-driven scoring rubric (0–10) for "should this event trigger a lookbook?" with hard-veto for medical/therapy. Operationalized as `scripts/score-calendar-event.py`.

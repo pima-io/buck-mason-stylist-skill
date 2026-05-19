@@ -1,6 +1,6 @@
-# Worked example: lookbook + cart
+# Worked example: lookbook + MPP checkout
 
-**Customer says:** "Build me a 3-look lookbook for the Sonoma wedding, then a cart for look 2."
+**Customer says:** "Build me a 3-look lookbook for the Sonoma wedding, then check out look 2."
 
 ## 1. Load context
 
@@ -101,7 +101,7 @@ lookbook/2026-05-30-sonoma-wedding/
     look-2.png
     look-3.png
   lookbook.md
-  cart-look-2.txt
+  checkout-look-2.txt
 ```
 
 `lookbook.md` body (rendered to the customer):
@@ -118,14 +118,14 @@ lookbook/2026-05-30-sonoma-wedding/
 - Stone wool trouser — $148 — [shop](...)
 - Brown suede dress shoe — $228 — [shop](...)
 - Navy knit tie — $58 — [shop](...)
-**Total new: $532** — [Build cart for Look 1](#)
+**Total new: $532** — [Select Look 1 for checkout](#)
 
 ## Look 2 — Daytime relaxed
 ![](looks/look-2.png)
 - Pale-blue poplin dress shirt — $98 — [shop](...)
 - Tobacco chino — $128 — [shop](...)
 - Suede chukka (you own it)
-**Total new: $226** — [Build cart for Look 2](#)
+**Total new: $226** — [Select Look 2 for checkout](#)
 
 ## Look 3 — Dinner-only
 ![](looks/look-3.png)
@@ -134,48 +134,44 @@ lookbook/2026-05-30-sonoma-wedding/
 - Indigo jean (you own it)
 - Brown suede dress shoe (Look 1)
 - Tonal pocket square — $32 — [shop](...)
-**Total new: $32** — [Build cart for Look 3](#)
+**Total new: $32** — [Select for MPP checkout](#)
 ```
 
-## 5. Build the cart for Look 2
+## 5. Prepare MPP checkout for Look 2
 
-Look 2 needs 2 new items: pale-blue poplin (size L) + tobacco chino (size 32x32). One stateless call:
+Look 2 needs 2 new items: pale-blue poplin (size L) + tobacco chino (size 32x32). First resolve each item to a live SKU through the MCP product detail endpoint, then preflight checkout:
 
 ```
-POST https://pima.io/mcp/buckmason/cart
+POST https://pima.io/mcp/buckmason/checkout
 Content-Type: application/json
 
-{ "items": [
-    { "slug_or_code": "poplin-pale-blue", "size": "L",     "qty": 1 },
-    { "slug_or_code": "tobacco-chino",    "size": "32x32", "qty": 1 }
-] }
+{
+  "line_items": [
+    { "sku": "POPLIN-PALE-BLUE-L", "quantity": 1 },
+    { "sku": "CHINO-TOBACCO-32x32", "quantity": 1 }
+  ],
+  "buyer": { "name": "...", "email": "...", "phone": "..." },
+  "fulfillment_address": { "line1": "...", "city": "...", "state": "...", "postal_code": "...", "country": "US" }
+}
 ```
 
 Response:
 ```json
 {
-  "checkout_url": "https://www.buckmason.com/cart/9999:1,9998:1",
-  "subtotal_cents": 22600, "subtotal": "$226.00",
-  "items": [
-    { "product": { "name": "Pale-blue Poplin Dress Shirt",
-                   "url": "https://www.buckmason.com/products/poplin-pale-blue" },
-      "sku": "POPLIN-PALE-BLUE-L", "size": "L", "quantity": 1, "unit_price": "$98.00" },
-    { "product": { "name": "Tobacco Chino",
-                   "url": "https://www.buckmason.com/products/tobacco-chino" },
-      "sku": "CHINO-TOBACCO-32x32", "size": "32x32", "quantity": 1, "unit_price": "$128.00" }
-  ]
+  "payment_required": true,
+  "totals": { "subtotal_cents": 22600, "charge_cents": 22600, "charge": "$226.00" },
+  "payment_options": [{ "type": "shared_payment_token", "provider": "stripe", "network_id": "..." }],
+  "suggested_context": "Authorize a $226.00 charge by Buck Mason: ..."
 }
 ```
 
 Render to the customer:
 
 ```
-Cart for Look 2:
+Checkout for Look 2:
   Pale-blue Poplin Dress Shirt — L — $98.00
   Tobacco Chino — 32x32 — $128.00
-  Subtotal $226.00 (tax + shipping calculated at checkout)
-
-Checkout (in your browser): https://www.buckmason.com/cart/9999:1,9998:1
+  Total to charge: $226.00
 ```
 
 ## 6. Customer says "just buy it for me, no browser"
@@ -219,4 +215,4 @@ Idempotency-Key: <uuid>
 
 Confirm to the customer: order code, total charged, expected delivery from the order-tracking response (later visible via `GET /api/order_history?order_code=...`).
 
-If the agent doesn't have `link-cli` set up or the customer hasn't opted into agent-driven payment, **do not** ask for card details — produce the Shopify cart link from `POST /mcp/buckmason/cart` and let them complete it in their browser.
+If the agent doesn't have `link-cli` set up or the customer hasn't opted into agent-driven payment, **do not** ask for card details or invent another purchase path. Stop and explain that fully agent-driven checkout requires Link approval through `link-cli`.

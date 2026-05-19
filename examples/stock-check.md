@@ -78,29 +78,30 @@ Nearby stores (within 25 mi of 94110):
   ✓ Marina           2.4 mi  pickup ready (2 in stock)
 ```
 
-## 4. Optional: build a 1-click cart link
+## 4. Optional: start MPP checkout
 
 ```
-POST /mcp/buckmason/cart
+POST /mcp/buckmason/checkout
 Content-Type: application/json
 
-{ "items": [{ "slug_or_code": "daily-shirt-olive", "size": "L", "qty": 1 }] }
+{
+  "line_items": [{ "sku": "DAILY-OLIVE-L", "quantity": 1 }],
+  "buyer": { "name": "...", "email": "...", "phone": "..." },
+  "fulfillment_address": { "line1": "...", "city": "...", "state": "...", "postal_code": "...", "country": "US" }
+}
 ```
 
 Response:
 
 ```json
 {
-  "checkout_url": "https://www.buckmason.com/cart/9999:1",
-  "subtotal": "$98.00",
-  "items": [
-    { "product": { "name": "Daily Shirt — Olive", "url": "https://www.buckmason.com/products/daily-shirt-olive" },
-      "sku": "DAILY-OLIVE-L", "size": "L", "quantity": 1, "unit_price": "$98.00" }
-  ]
+  "payment_required": true,
+  "totals": { "charge_cents": 9800, "charge": "$98.00" },
+  "payment_options": [{ "type": "shared_payment_token", "provider": "stripe" }]
 }
 ```
 
-Hand the customer the checkout URL.
+Read the total back, request Link approval with `link-cli`, then re-POST with `Authorization: Payment <SPT>` and `acknowledged_total_cents`.
 
 ## Edge cases
 

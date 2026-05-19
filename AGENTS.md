@@ -44,8 +44,8 @@ If you skip this, ClawHub installs can continue serving the previous skill versi
 - Preserve the opt-in gates. Anything touching money, photos, email, or shipping address needs an explicit user opt-in path and matching `SECURITY.md` / `clawhub.json` updates.
 - Do not genericize the skill. Buck Mason store names, product taxonomy, brand tone, and the `https://pima.io/mcp/buckmason/...` host are intentional.
 - Prices from Pima are cents; customer-facing output is dollars with a `$`.
-- Purchases go through the MCP only: `POST /mcp/buckmason/cart` for the default browser path or `POST /mcp/buckmason/checkout` for MPP. Do not invent `/api/*` purchase paths.
-- The default purchase path is the Shopify cart permalink. Only use MPP after same-turn user opt-in with the total restated in plain English.
+- Purchases go through the MCP checkout endpoint only: `POST /mcp/buckmason/checkout` for fully agent-driven MPP. Do not invent `/api/*` purchase paths.
+- Only use MPP after same-turn user opt-in with the total restated in plain English and a Link approval handled through `link-cli`.
 - Never persist a Stripe SPT, full PAN, or CVV. SPTs are one-time-use.
 
 ## Manifest and permissions

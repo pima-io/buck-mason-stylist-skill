@@ -7,7 +7,7 @@ A personal-shopping skill for [Buck Mason](https://www.buckmason.com), built for
 - **Stock check** — "do they have the [item] in my size, online and at the Abbot Kinney store?" — returns bucketed live counts (`In stock` / `Low stock (N left)` / `Out of stock`) per location.
 - **Wardrobe gap analysis** — "what am I missing for a Sonoma wedding in May?" — diffs your owned items against a season + climate + dress-code-aware capsule recommendation, with a one-sentence "why" per pick.
 - **AI try-on lookbooks** — by default, "lookbook" means gpt-image-2 virtual try-on images of you wearing the recommended outfits, assembled into a hosted HTML/HTML-cart lookbook with partner voting enabled.
-- **One-shot cart + checkout** — default: stateless `POST /mcp/buckmason/cart` returns a Shopify permalink the customer pays in their browser. For fully agent-driven purchases (no browser), `POST /mcp/buckmason/checkout` speaks the [Merchant Payments Protocol](https://mpp.dev) — HTTP 402 + Stripe Shared Payment Token via [`stripe/link-cli`](https://github.com/stripe/link-cli), push-approved by the customer in the Link app. See `references/mpp.md`.
+- **One-shot MPP checkout** — `POST /mcp/buckmason/checkout` speaks the [Merchant Payments Protocol](https://mpp.dev): HTTP 402 + Stripe Shared Payment Token via [`stripe/link-cli`](https://github.com/stripe/link-cli), push-approved by the customer in the Link app. See `references/mpp.md`.
 
 ## Required setup
 
@@ -19,7 +19,7 @@ export OPENAI_API_KEY=sk-...
 
 The skill posts to `https://api.openai.com/v1/images/edits` with `model: "gpt-image-2"` to generate virtual try-on images. **The OpenAI organization tied to the key must be verified for `gpt-image-2`** (see <https://help.openai.com/en/articles/10910291>). Get a key at <https://platform.openai.com/api-keys>.
 
-The other workflows — stock check, recommend, cart, checkout, order tracking — do **not** require an OpenAI key. They only call the pima.io MCP. If a lookbook request is missing the key or usable reference photos, the skill should say what is missing and offer the Editorial tier instead of silently downgrading.
+The other workflows — stock check, recommend, checkout, order tracking — do **not** require an OpenAI key. They only call the pima.io MCP. If a lookbook request is missing the key or usable reference photos, the skill should say what is missing and offer the Editorial tier instead of silently downgrading.
 
 ### Voting on deployed lookbooks
 
@@ -44,7 +44,9 @@ Optional but useful:
 - `wardrobe.md` — owned items (enables gap analysis)
 - `events.md` — upcoming travel/events (enables event-aware suggestions)
 - `magick`, `python-pptx`, `Pillow` — only needed for the PPT/HTML lookbook output (see `references/output-formats.md`)
-- [`stripe/link-cli`](https://github.com/stripe/link-cli) — only needed for the MPP fully-agent-driven checkout path
+- [`stripe/link-cli`](https://github.com/stripe/link-cli) — required for the MPP fully-agent-driven checkout path
+
+For MPP checkout, `profile.md` can remember payment preferences by purpose using card last4s, for example `preferred_link_payment_methods: { clothing: "1234", business: "9876" }`. The agent still resolves the live Link payment-method id with `link-cli payment-methods list` immediately before checkout and passes it to `link-cli spend-request create --payment-method-id`; never store Link internal ids, SPTs, card numbers, or CVVs.
 
 ## Codex support
 
@@ -66,8 +68,7 @@ You:  Build me a 3-look capsule for a Sonoma wedding in May, smart-casual.
 Skill: [pulls /mcp/buckmason/recommend, filters via style-reasoning matrix,
         diffs against your wardrobe, generates 3 gpt-image-2 virtual try-on
         images, outputs a hosted voting-enabled HTML lookbook or HTML-cart
-        handoff, plus a clickable Shopify cart link from POST /mcp/buckmason/cart
-        or a fully-agent-driven MPP checkout if you've opted in]
+        handoff, then runs a fully-agent-driven MPP checkout if you've opted in]
 ```
 
 See `examples/stock-check.md` and `examples/lookbook.md` for full walkthroughs.
@@ -89,7 +90,6 @@ See `examples/stock-check.md` and `examples/lookbook.md` for full walkthroughs.
 | `references/hosting-options.md` | Capability-aware menu of hosts for the HTML lookbook — probe script + ranked transports (Cloudflare Pages → Netlify → Vercel → Surge → Gist → S3 → 0x0.st) |
 | `references/voting.md` | Cloudflare Pages voting capability — per-look and per-item thumbs + comments, backed by KV |
 | `references/mpp.md` | Merchant Payments Protocol checkout (mpp.dev + stripe/link-cli) — fully agent-driven transactions via HTTP 402 + Stripe Shared Payment Token |
-| `references/cart-rules.md` | Cart-link affordance rules — pickup edge cases, stock checks, error envelope |
 | `references/acceptance-checklist.md` | Lookbook validation gates (local + deployed) — implemented by `scripts/validate-lookbook.py` |
 | `references/headless-mode.md` | Cron / scheduled / voice run rules: no questions, defaults, fallback tier, deploy-if-pre-authorized, silent-unless-blocker |
 | `references/event-suitability.md` | Calendar-driven scoring rubric — score events 0–10; ≥6 triggers a lookbook (hard veto for medical/therapy) |

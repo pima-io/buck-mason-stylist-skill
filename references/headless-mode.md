@@ -152,7 +152,7 @@ Fields are added on top of the existing wishlist contract (item + size + qty + o
 
 - `proposed_at` — when the piece first appeared in any lookbook (UTC ISO timestamp). The dedup key for "have I shown this to the customer before?"
 - `lookbook_url` — permanent URL of the lookbook that introduced the piece. Lets the agent answer "where did you suggest the camp shirt?" without re-fetching.
-- `purchased_at` / `order_id` — set later (nullable until the customer actually buys via MPP or cart-link path).
+- `purchased_at` / `order_id` — set later (nullable until the customer actually buys via MPP checkout).
 
 The newsletter dedupes on `sku` — if a piece was proposed last month and the customer didn't buy it, don't re-propose unless **both**: (a) it's been ≥ 8 weeks since `proposed_at`, AND (b) the agent has explicit reason to re-surface (price drop, restocked after sellout, customer asked for it). Default behavior: skip.
 

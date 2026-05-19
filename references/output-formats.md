@@ -561,8 +561,8 @@ Page level (`<script>` constants substituted at build time):
 
 These were verified against `app/services/mcp/checkout.rb` and `app/controllers/mcp_controller.rb` and are stable assumptions for `html-cart`:
 
-- **`/checkout` accepts pickup at both top-level and per-item** — `pickup_location_slug` / `pickup_location_id` at the cart level applies as a default to any line item without its own; per-item `pickup_location_slug` / `pickup_location_id` / `pickup_location_name` overrides for mixed ship+pickup carts. Pickup-disabled locations return `pickup_disabled` in the line-item errors. The agent gathers pickup conversationally on paste-back; the HTML never embeds it.
-- **Line-item shape diverges between `/cart` and `/checkout`.** `/cart` takes `{ slug_or_code: <product-slug>, size, qty }` and resolves product → SKU server-side. `/checkout` takes `{ sku: <sku-name>, quantity }` directly (it does *not* read `size`). The handoff matches `/checkout` because that's the path `html-cart` always uses; if you ever need to round-trip through `/cart` (e.g., for a Shopify permalink fallback), the agent must re-resolve product slug + size from the SKU via `GET /mcp/buckmason/products/<slug>`.
+- **`/checkout` accepts pickup at both top-level and per-item** — `pickup_location_slug` / `pickup_location_id` at the checkout level applies as a default to any line item without its own; per-item `pickup_location_slug` / `pickup_location_id` / `pickup_location_name` overrides for mixed ship+pickup carts. Pickup-disabled locations return `pickup_disabled` in the line-item errors. The agent gathers pickup conversationally on paste-back; the HTML never embeds it.
+- **Checkout line items use resolved SKUs.** `/checkout` takes `{ sku: <sku-name>, quantity }` directly (it does *not* read `size`). The handoff matches `/checkout`; resolve product name + size to SKU before preflight.
 - **Phase-1 totals include TaxJar sales tax** (estimated against the customer's `fulfillment_address` for ship items and the pickup_location for pickup items). Phase 2's preflight then re-runs `Order#update_taxes!` against the persisted Order so the customer's `acknowledged_total_cents` matches what's charged.
 - **Coupon validation is strict** — the preflight builds a real `pending` Order, runs `Coupon#applicable?` (the same 25+ rules POS uses), and on failure raises `PreflightFailed('coupon_not_applicable', …)` → 422 with `error.code: "coupon_not_applicable"`. No Stripe call. Surface the reason verbatim from `error.message`.
 - **Customer credits actually debit** via `CustomerCreditTransaction#complete!` (DB-locked, capped at live balance). Drained codes return `credit_no_balance` in `credit_status[]`.
@@ -575,7 +575,7 @@ These were verified against `app/services/mcp/checkout.rb` and `app/controllers/
 
 For Cloudflare Pages, **voting is part of the default deploy**, not part of the deterministic HTML builder. `scripts/deploy-lookbook.sh` injects the vote UI, copies Pages Functions, renders `wrangler.toml`, and smoke-tests `/api/votes` when given `--kv-id` or `$LOOKBOOK_VOTES_KV_ID`. Missing KV id is a setup blocker; use `--no-voting` only for an explicitly read-only static lookbook. Full details live in `references/voting.md`.
 
-After hosting, hand the URL back to the customer + offer a one-line "Open it" + a "Build cart for Look 01 — $1,164" button (workflow 4).
+After hosting, hand the URL back to the customer + offer a one-line "Open it" + a "Select Look 01 for checkout — $1,164" button (workflow 4).
 
 ---
 

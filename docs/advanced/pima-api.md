@@ -1,6 +1,6 @@
 # Pima API reference (customer-facing endpoints)
 
-> For shopping flows, **start with `references/mcp-api.md`** (the `/mcp/*` endpoints). They give you rich product data, per-store stock, and both purchase paths (cart-link via `POST /mcp/buckmason/cart` + fully agent-driven via `POST /mcp/buckmason/checkout` MPP) without any of the auth/session juggling below. Use this `/api/*` reference for the customer-facing flows powering **orders.buckmason.com** (the Returns Management and Order Tracking portal): order history with shipment + tracking, return creation, and exchange options.
+> For shopping flows, **start with `references/mcp-api.md`** (the `/mcp/*` endpoints). They give you rich product data, per-store stock, and fully agent-driven checkout via `POST /mcp/buckmason/checkout` MPP without any of the auth/session juggling below. Use this `/api/*` reference for the customer-facing flows powering **orders.buckmason.com** (the Returns Management and Order Tracking portal): order history with shipment + tracking, return creation, and exchange options.
 
 Base URL: **`https://pima.io/api`**. Same host as the MCP endpoints (`https://pima.io/mcp/...`); different prefix.
 
@@ -198,9 +198,8 @@ Same shape — accepts either a coupon code or a customer-credit code. Use this 
 
 ## Checkout
 
-Purchasing is handled by the MCP, not `/api/*`. Use one of:
+Purchasing is handled by the MCP, not `/api/*`. Use:
 
-- `POST /mcp/buckmason/cart` — stateless; returns a Shopify cart permalink the customer pays in their browser. See `references/mcp-api.md`.
 - `POST /mcp/buckmason/checkout` — Merchant Payments Protocol; HTTP 402 challenge cleared with a Stripe Shared Payment Token minted via [`stripe/link-cli`](https://github.com/stripe/link-cli) (push-approved by the customer in their Link app). See `references/mpp.md`.
 
 ## Orders + Returns + Order Tracking

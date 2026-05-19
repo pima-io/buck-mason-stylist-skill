@@ -4,14 +4,11 @@ Pima exposes the **[Merchant Payments Protocol](https://mpp.dev)** at `POST http
 
 The agent-side tooling is **[stripe/link-cli](https://github.com/stripe/link-cli)** — a Node CLI / MCP server that lets an AI agent fetch a one-time **Stripe Shared Payment Token (SPT)** from the customer's Link wallet (push-approved on the customer's phone). That SPT is what the agent submits to Pima's `/checkout` endpoint to clear the HTTP 402 challenge.
 
-## When to use MPP vs. the regular cart endpoint
+## When to use MPP
 
-| Path | Use when |
-|---|---|
-| `POST /mcp/buckmason/cart` (Shopify permalink) | Default — customer reviews + pays in their browser. Zero PCI exposure for the agent. Apple Pay / Link / saved cards available. |
-| `POST /mcp/buckmason/checkout` (this — MPP) | Customer wants the agent to fully process the order — voice-driven concierge, BFCM speed runs, auto-replenishment, headless surfaces. Requires an agent that can mint a Stripe SPT (typically via `link-cli` against the customer's Link wallet). |
+Use `POST /mcp/buckmason/checkout` when the customer wants the agent to fully process the order: voice-driven concierge, BFCM speed runs, auto-replenishment, or headless surfaces. It requires an agent that can mint a Stripe SPT via `link-cli` against the customer's Link wallet.
 
-**Don't pick MPP unless the customer has explicitly opted into agent-driven payment.** The default is the permalink — safer and simpler. The customer's Link push-approval IS the consent step that replaces the browser redirect.
+**Don't start checkout unless the customer has explicitly opted into agent-driven payment and the total has been restated in plain English in the same turn.** The customer's Link push-approval is the consent step.
 
 ## Entry point — the `html-cart` lookbook prose handoff
 
@@ -20,7 +17,7 @@ The most common way the customer enters the MPP path is by pasting (or speaking)
 1. **Detect the handoff.** Heuristics: text mentions a Buck Mason lookbook context (e.g., starts with `Buck Mason — <title>` or refers to "the lookbook") and lists items with sizes. The customer might trim the paragraph or speak a fragment ("the camp shirt and the chinos") — accept either. Don't require a rigid envelope; if the message looks plausibly like a stylist handoff, proceed and confirm at the summary step.
 2. **Resolve each item by name.** For each line, search `GET /mcp/buckmason/products?gender=<m|w>&q=<distinctive substring>` (`q` is exact-substring per `references/mcp-api.md`, so prefer short distinctive phrases — "Deuce Coupe Camp Shirt" beats the full product name), then `GET /products/<id>` and pick the variant matching the stated size. If the agent still has the conversation context that generated the lookbook, "the camp shirt" maps unambiguously to the rendered Look 01 piece — no MCP search needed. Resolve from `~/.buck-mason-stylist/wishlist.jsonl` if the agent was started fresh in a new session and the prose carries a `lookbook_id`-style date+title line.
 3. **Disambiguate when needed.** If a name resolves to multiple products (rare on Buck Mason's catalog), ask the customer one question naming the candidates — never silently pick.
-4. **Gather the rest conversationally — one round trip, defaults assumed.** Default: ship to `profile.md → shipping`, no coupon, apply all available customer credit. Restate as: *"Shipping to <street>, no coupon, applying $X in credit. Anything to change?"* Accept either "go ahead" or a one-line correction (`pickup at Abbot Kinney`, `code SPRING25`, `skip credit`).
+4. **Gather the rest conversationally — one round trip, defaults assumed.** Default: ship to `profile.md → shipping`, no coupon, apply all available customer credit. Restate as: *"Shipping to <street>, no coupon, applying $X in credit. Anything to change?"* Accept either "go ahead" or a one-line correction (`pickup at Abbot Kinney`, `code SPRING25`, `skip credit`). If the customer names a purchase purpose ("personal clothing", "work travel", "company wardrobe"), map it to `profile.md → preferred_link_payment_methods` before requesting Link approval.
 5. **Spot price drift.** The prose carries a "Subtotal at pick" line. If the phase-1 live subtotal differs by more than ~1% (per-line, before tax), surface the diff in plain English before reading the total back. Don't surprise the customer with a price hike at the approval moment.
 6. **Then proceed** with the standard phase-1 → restate-total → `link-cli spend-request create` → push-approve → phase-2 cycle from § "Lifecycle (one endpoint, two phases)" below.
 7. **On success, append the order to `~/.buck-mason-stylist/wishlist.jsonl`** — one JSONL record per item with the lookbook id, item name, size, resolved SKU, qty, `order_id`, and `purchased_at`. This is the cross-session memory the agent reads next time the customer opens a lookbook ("you bought the camp shirt last week — different color this time?").
@@ -122,11 +119,55 @@ Each line item's `to_pickup` + `pickup_location_name` tell the agent how to read
 
 > **`suggested_context`** is a pre-built ≥100-char human-readable summary the agent should pass verbatim to `link-cli spend-request create --context`. As of 2026-04-29 the Link app's spend-request approval surface renders **only** the merchant name + this context blurb — it ignores `line_items`, prices, and `image_url` thumbnails on both the SPT and card credential surfaces. Until Stripe ships line-item rendering on this surface, this string is the only customer-visible cart preview at the approval moment.
 
+### Selecting the Link payment method
+
+`link-cli spend-request create` requires a concrete Link payment method id for `shared_payment_token` requests. Do **not** store those internal ids in `profile.md`: they are live Link wallet identifiers, not durable shopper preferences. Store only customer-readable routing hints such as card name, brand, last4, and purpose.
+
+Recommended profile shape:
+
+```yaml
+link_payment_method: confirmed
+link_payment_methods:
+  - name: "Visa Credit"
+    brand: "visa"
+    last4: "0896"
+    purpose: "personal clothing"
+preferred_link_payment_methods:
+  clothing: "0896"
+  default: "0896"
+```
+
+Runtime selection flow:
+
+1. Infer the purchase purpose from the user request or profile context (`clothing` for normal Buck Mason personal purchases unless the customer says otherwise).
+2. Read `profile.md → preferred_link_payment_methods[purpose]`, falling back to `default` or the legacy `preferred_link_payment_method_last4`.
+3. Run `link-cli payment-methods list --format json`.
+4. Match the preferred last4 against the live list. If exactly one card matches, use its `id`. If no card matches or multiple cards share the same last4, ask the customer to choose by card name + last4.
+5. Pass the selected id to `link-cli spend-request create --payment-method-id <id>`. Do not write the id, SPT, or any raw credential to disk.
+
+Example:
+
+```bash
+PAYMENT_METHOD_ID="$(link-cli payment-methods list --format json \
+  | jq -r '.[] | select(.card_details.last4 == "0896") | .id' \
+  | head -n1)"
+
+link-cli spend-request create \
+  --credential-type shared_payment_token \
+  --payment-method-id "$PAYMENT_METHOD_ID" \
+  --network-id "<payment_options[0].network_id>" \
+  --amount "<totals.charge_cents>" \
+  --currency usd \
+  --context "<suggested_context>" \
+  --request-approval \
+  --format json
+```
+
 ### Phase 2 — read total back, mint SPT, retry with Authorization
 
 1. Agent reads the `total` (and the breakdown — coupon, credit, shipping, tax) back to the customer **verbatim**.
 2. Customer says yes.
-3. Agent runs `link-cli spend-request create --amount 3800 --currency usd --merchant pima` (or the MCP-server equivalent). Customer push-approves on their phone in the Link app. Stripe returns an SPT.
+3. Agent selects the Link payment method as above, then runs `link-cli spend-request create --credential-type shared_payment_token --payment-method-id <id> --network-id <network_id> --amount <charge_cents> --currency usd --context <suggested_context>` (or the MCP-server equivalent). Customer push-approves on their phone in the Link app. Stripe returns an SPT.
 4. Agent re-POSTs the same cart with the SPT and the `acknowledged_total_cents` echo:
 
 ```http
@@ -240,7 +281,7 @@ The agent should surface ("Your coupon expired — continue without it?") rather
 }
 ```
 
-Agents that don't recognize MPP should fall back to `POST /mcp/buckmason/cart` (Shopify permalink). MPP is purely additive.
+Agents that don't recognize MPP should stop and surface the missing capability instead of inventing another purchase path.
 
 ## Sandbox / staging
 
@@ -277,6 +318,7 @@ The Stripe Shared Payment Token IS the customer's consent (Stripe-issued, scoped
 
 - **Always read the total back to the customer before requesting the SPT.** Verbatim ("$88.00 — $5.00 paid by gift card GC-12345; Stripe will charge $38.00 to your card") and including currency.
 - **Require an unambiguous "yes" in the same turn before kicking off `link-cli spend-request create`.** "OK" alone is not consent.
+- **Always pass `--payment-method-id` for shared-payment-token requests.** Resolve it live from `link-cli payment-methods list` using the profile's purpose-to-last4 preference. If there is no unambiguous match, ask the customer to pick; never guess.
 - **Never re-POST `/checkout` from a chained tool-use without a fresh user message between the read-back and the SPT mint.** Re-confirm each charge.
 - **On any 4xx error, do NOT auto-retry.** Surface the error to the customer; they decide what to do.
 - **On a `total_mismatch` 422, re-read the corrected total before re-attempting.** This catches hallucinated prices.

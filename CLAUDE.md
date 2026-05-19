@@ -38,7 +38,7 @@ Everything a loaded agent reads first lives in `SKILL.md` at the root. Its YAML 
 1. **Stock check** — does Buck Mason have item X in my size, online + nearby store
 2. **Wardrobe gap analysis** — capsule recommendations diffed against `wardrobe.md`
 3. **AI try-on lookbook** — default gpt-image-2 virtual try-on in hosted `html` / `html-cart`, with Cloudflare voting enabled on deploy
-4. **Cart + checkout** — two checkout paths, see below
+4. **MPP checkout** — fully agent-driven checkout via `link-cli`, see below
 5. **Order tracking + returns** — runs against the same `/api/*` that powers orders.buckmason.com
 
 When changing a workflow, update both the prose in `SKILL.md` and the corresponding deeper reference in `references/`.
@@ -49,16 +49,15 @@ The skill speaks to two distinct API surfaces, used in different workflows. Don'
 
 | Surface | Host | Auth | Used for | Reference |
 |---|---|---|---|---|
-| `/mcp/buckmason/*` | `pima.io` | none (public) | Catalog, stock, locations, recommend, cart, MPP checkout | `references/mcp-api.md` |
+| `/mcp/buckmason/*` | `pima.io` | none (public) | Catalog, stock, locations, recommend, MPP checkout | `references/mcp-api.md` |
 | `/api/*` | `www.buckmason.com` / `orders.buckmason.com` | JWT or `?order_code=<code>` | Account, order history, tracking, returns | `docs/advanced/pima-api.md` |
 
 **Purchasing happens through the MCP only.** The agent never POSTs to an `/api/*` purchase path.
 
-### Two checkout paths — default vs agent-driven
+### Checkout path — MPP agent-driven
 
 | Path | Endpoint | Consent model | Surface needed |
 |---|---|---|---|
-| Default — Shopify cart permalink | `POST /mcp/buckmason/cart` | Customer pays in their own browser | Browser |
 | MPP fully-agent-driven | `POST /mcp/buckmason/checkout` (HTTP 402 + Stripe SPT) | Customer push-approves the spend in their Link app on their phone via `@stripe/link-cli` | None (works headless) |
 
 Workflow #4 in `SKILL.md` covers the prose; `references/mpp.md` covers the two-phase request lifecycle, the `acknowledged_total_cents` echo guardrail, idempotency, coupon/credit envelope, and the `X-Agent-Identity` / `X-Agent-Model` headers. **Read `references/mpp.md` before editing anything in workflow #4 step 3.**
@@ -132,9 +131,9 @@ When adding a new script: ship deterministic logic only (no LLM calls inside the
 - **Confirmed-true MPP server behavior** (verified against `pima-master/app/services/mcp/checkout.rb`; re-verify against the live manifest before assuming):
   - The `/checkout` Phase-1 preview total **includes sales tax** via TaxJar — estimated against `fulfillment_address` for ship items and the pickup_location for pickup items. Phase 2 then re-runs `Order#update_taxes!` against the persisted Order, so the customer-acked `acknowledged_total_cents` must match the with-tax total or Phase 2 returns `total_mismatch` and cancels.
   - **Two-phase coupon model.** Phase 1 always issues the 402 challenge regardless of coupon validity — `coupon_status.error` surfaces `coupon_not_found` / `not_applicable` / etc. at preview time, but the challenge is still produced (so the customer can see the un-discounted total and decide). Phase 2 preflight is **strict for any non-blank coupon code**: it builds a real pending Order, runs `Coupon#applicable?` (POS's 25+ rules), and on any failure raises `PreflightFailed → 422 coupon_not_applicable` with `error.message` carrying the reason verbatim. No Stripe call. Surface the reason directly to the customer.
-  - **Pickup is supported at top-level + per-item** on `/checkout` — `pickup_location_slug` / `pickup_location_id` at cart level applies as default; per-item `pickup_location_{slug,id,name}` overrides for mixed ship+pickup carts. Pickup-disabled locations error as `pickup_disabled`.
+  - **Pickup is supported at top-level + per-item** on `/checkout` — `pickup_location_slug` / `pickup_location_id` at checkout level applies as default; per-item `pickup_location_{slug,id,name}` overrides for mixed ship+pickup requests. Pickup-disabled locations error as `pickup_disabled`.
   - **Customer credits actually debit** via `CustomerCreditTransaction#complete!` (DB-locked, capped at live balance) inside `OrderMaterializer.finalize!`. The Phase-1 `CreditResolver` balance check is informational only. Drained codes surface `credit_no_balance` in `credit_status[]`.
-  - **Line-item field name diverges between `/cart` and `/checkout`.** `/cart` accepts `{ slug_or_code: <product-slug>, size, qty }` and resolves product → SKU server-side. `/checkout` accepts `{ sku: <sku-name>, quantity }` directly and **does not read `size`**. The `html-cart` handoff schema matches `/checkout`. If the agent ever falls back to `/cart`, it must re-resolve product slug + size from the SKU via `/products/<slug>`.
+  - **Checkout line items use resolved SKUs.** `/checkout` accepts `{ sku: <sku-name>, quantity }` directly and **does not read `size`**. The `html-cart` handoff schema matches `/checkout`; resolve product name + size to SKU before preflight.
   - Live MPP works end-to-end against Buck Mason production (Stripe SPT preview is allowlisted; merchant `network_id` is exposed in the live manifest at `/mcp/buckmason/manifest` — don't hard-code it in tracked docs). Real charges have been confirmed.
 - **Quick smoke check** — `curl -sS https://pima.io/mcp/buckmason/manifest | jq .environment` should return `"production"`. The MPP block in the manifest body (`mpp.spec`, `mpp.base_url`, `mpp.agent_tools`, `mpp.dry_run_param`) lists the agent tooling and dry-run flag — make sure `references/mpp.md` still matches.
 
@@ -151,7 +150,7 @@ When any of these facts change upstream, update references/mpp.md in the same co
 - **Permissions are declared, not inferred.** Every external host the skill speaks to must be listed in `clawhub.json#permissions.network` with a `purpose`. Adding a new host means updating the manifest *and* `SECURITY.md`'s data-flow table.
   - **Opt-in egress** (only reached when the operator wires a dep — `OPENAI_API_KEY`, `wrangler`, `@stripe/link-cli`) gets `opt_in: true` + `trigger` + `via` fields on the manifest entry, and a row in SECURITY.md's "What an operator opts into" matrix.
   - **Operator-driven alternatives** that the skill *documents* (e.g. the menu of HTML lookbook hosts in `references/hosting-options.md`: Surge, Netlify, Vercel, Gist, S3, 0x0.st) but does NOT invoke go in `permissions.network_alternatives_documented_only`, not `permissions.network`. Listing them under `network` would falsely claim egress the skill itself never initiates; omitting them entirely fails ClawScan's "Cascading Failures" check. The split closes both gaps.
-- **The default purchase path is the cart permalink** — the safer path. Only steer toward MPP when the customer explicitly opts into agent-driven payment in the same turn, with the total restated in plain English.
+- **The purchase path is MPP checkout**. Only proceed when the customer explicitly opts into agent-driven payment in the same turn, with the total restated in plain English and Link approval handled through `link-cli`.
 - **Never persist a Stripe SPT, full PAN, or CVV to disk.** SPTs are one-time-use; if a retry is needed, mint a fresh one. This is a hard rule from `SECURITY.md` § Threat model.
 
 ## Publishing
