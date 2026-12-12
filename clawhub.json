@@ -1,7 +1,7 @@
 {
   "name": "buck-mason-stylist-skill",
   "namespace": "nickmerwin",
-  "version": "0.7.2",
+  "version": "0.7.26",
   "visibility": "public",
   "description": "Personal shopping skill for Buck Mason \u2014 stock checks, wardrobe gap analysis, default gpt-image-2 virtual try-on lookbooks with voting, and one-shot fully agent-driven MPP checkout via stripe/link-cli. Talks to the pima.io MCP at /mcp/buckmason/*.",
   "homepage": "https://github.com/pima-io/buck-mason-stylist-skill",

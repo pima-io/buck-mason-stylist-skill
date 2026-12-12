@@ -1,7 +1,7 @@
 ---
 name: buck-mason-stylist
 description: Personal shopping skill for Buck Mason. Stock-checks (online + nearby store), wardrobe gap analysis, season- and event-aware outfit suggestions, AI try-on lookbooks, and one-shot MPP checkout via link-cli. Customer brings sizes once; the agent reuses them across requests.
-version: 0.7.2
+version: 0.7.26
 license: MIT
 authors:
   - Buck Mason / Pima
@@ -192,7 +192,7 @@ If Premium prerequisites are missing (`OPENAI_API_KEY`, verified org access, or 
 - Hosting: **`references/hosting-options.md`** (capability-aware probe + ranked transports).
 - Acceptance gates before sharing the URL: **`references/acceptance-checklist.md`** — every format must clear it.
 - **Partner / stakeholder voting — part of the default lookbook**: every Cloudflare Pages lookbook deploy gets a thumbs up/down vote form per look + per item (free-text comments), stored in a shared Cloudflare KV namespace via a pair of Pages Functions. `scripts/deploy-lookbook.sh` bakes it in automatically when given a KV id (via `--kv-id`, `$LOOKBOOK_VOTES_KV_ID`, or `profile.md → lookbook_votes_kv_id`). If no KV id is available, stop and surface the one-time setup command rather than quietly deploying `--no-voting`. Pass `--no-voting` only when the customer explicitly asks for a read-only static lookbook with no `/api/*` endpoints. The form is unobtrusive when no one votes — but ask the customer once before sharing the URL with a partner, since the partner will see the form. Full architecture, KV setup, schema, and security model in **`references/voting.md`**.
-- Headless / scheduled / cron-mode runs (no questions, defaults assumed, silent unless blocker): **`references/headless-mode.md`**.
+- For scheduled runs, follow **`references/headless-mode.md`**. Without prior hosting approval, finish the lookbook locally and report that publishing awaits approval.
 - **Per-lookbook isolation (non-negotiable): `references/run-layout.md`.** Each lookbook gets its own `~/.buck-mason-stylist/runs/<lookbook_id>/` directory; never reuse images, picks, or configs from another run. The build script enforces a `.lookbook_id` marker check and aborts if `--look-images` came from a different lookbook.
 
 **Always disclose** in the cover/footer that try-on images are AI-generated previews, not photos of real garments on the customer.
@@ -272,7 +272,6 @@ When choosing or recommending items, weight by (in this order):
 ## Output style
 
 - Lead with the answer, not the methodology. "Yes, the Daily Shirt in olive, size L is in stock online and at Brentwood (4mi). Pickup today." beats a paragraph explaining how you checked.
-- For lists of stores or items, use compact tables.
 - Always include the product page URL alongside any recommendation so the customer can verify.
 - Prices in USD with the dollar sign; convert Pima cents (`9720`) to dollars (`$97.20`) on display.
 

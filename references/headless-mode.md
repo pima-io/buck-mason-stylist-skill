@@ -31,7 +31,7 @@ A scheduled run that opens a clarification question is a bug — it just sits th
 | Number of looks | 2–3 (skip the optional 4th–5th) |
 | Output tier | One-shot/event lookbooks: Premium if `OPENAI_API_KEY` + ≥2 reference photos; otherwise Editorial, then Minimum. Recurring weekly newsletters: Editorial unless `weekly_lookbook_tier: premium` |
 | Hosting transport | `profile.md → preferred_lookbook_host`, else the highest-ranked transport from the `references/hosting-options.md` probe |
-| Hosting confirmation | **Skip** when `preferred_lookbook_host_auto: true`; otherwise abort the run with `BLOCKER: hosting needs interactive confirm` |
+| Hosting confirmation | Publish only when `preferred_lookbook_host_auto: true` and the customer has approved the chosen host. Otherwise finish the lookbook locally and report that publishing awaits approval. |
 | Voting | On for Cloudflare Pages deploys. Resolve `lookbook_votes_kv_id` from `profile.md` or `$LOOKBOOK_VOTES_KV_ID`; missing id is a blocker unless the run was explicitly requested as read-only / `--no-voting` |
 | Coupon / credit | Apply available customer credit (default in workflow #4); no coupon hunting |
 | Pickup vs ship | Ship to `profile.md → shipping_address` |
